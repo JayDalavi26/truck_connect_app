@@ -1,0 +1,26 @@
+server:
+  port: ${PORT:8080}
+
+spring:
+  application:
+    name: truckconnect-api
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/truckconnect}
+    username: ${DB_USER:truckconnect}
+    password: ${DB_PASSWORD:truckconnect}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate.jdbc.time_zone: UTC
+  flyway:
+    enabled: true
+
+app:
+  jwt:
+    # Development-only key. Set JWT_SECRET (base64, 32+ bytes) in every shared or production environment.
+    secret: ${JWT_SECRET:Uu+DWWQwFBO9kcY5Zr4BxuQIUrTia0NOxC0mAfBMeuc3B1MsvRrpyY8gB1HFYGrt}
+    ttl-hours: 24
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:3000,http://127.0.0.1:3000,http://localhost:3001,http://127.0.0.1:3001}
