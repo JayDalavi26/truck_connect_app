@@ -7,7 +7,7 @@ export function FareBreakdownView({ fare }: { fare: FareBreakdown }) {
     [`Distance (${fare.distanceKm} km × ${inr(fare.ratePerKm)}/km)`, inr(fare.distanceCharge)],
     ["Loading charges", inr(fare.loading)],
     ["Toll charges (estimated)", inr(fare.toll)],
-    ["Platform and insurance fee", inr(fare.additional)],
+    ["Platform fee", inr(fare.additional)],
   ];
   return (
     <div>

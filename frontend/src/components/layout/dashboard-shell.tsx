@@ -20,6 +20,7 @@ export function DashboardShell({ role, children }: { role: Role; children: React
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const [name, setName] = useState(DEFAULT_NAME[role]);
+  const [authorized, setAuthorized] = useState(!USE_API);
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -30,7 +31,10 @@ export function DashboardShell({ role, children }: { role: Role; children: React
       return;
     }
     if (session?.user.role === role) setName(session.user.name);
+    setAuthorized(true);
   }, [role, router]);
+
+  if (!authorized) return <p role="status" className="p-8 text-sm text-muted">Checking your session...</p>;
 
   return (
     <div className="min-h-screen">
@@ -46,7 +50,7 @@ export function DashboardShell({ role, children }: { role: Role; children: React
         <p className="mt-6 px-3 text-xs font-medium text-white/40">{ROLE_LABEL[role]} workspace</p>
         <nav className="mt-2 flex flex-1 flex-col gap-0.5 overflow-y-auto">
           {NAV[role].map(({ label, href, icon: Icon }) => {
-            const active = pathname === href;
+            const active = pathname === href || (href === "/customer/confirm" && pathname.startsWith("/customer/bookings/"));
             return (
               <Link key={href} href={href}
                 className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${active ? "bg-white/10 font-semibold text-white" : "text-white/65 hover:bg-white/5 hover:text-white"}`}>
@@ -66,7 +70,7 @@ export function DashboardShell({ role, children }: { role: Role; children: React
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between gap-4 border-b border-slate-200 bg-white/90 px-4 backdrop-blur sm:px-6">
           <button className="rounded-lg p-2 text-ink lg:hidden" onClick={() => setOpen(true)} aria-label="Open menu"><Menu className="h-5 w-5" /></button>
           <span className="hidden items-center gap-1.5 rounded-full bg-amber-50 px-3 py-1 text-xs font-medium text-amber-800 ring-1 ring-amber-600/20 sm:inline-flex">
-            <FlaskConical className="h-3.5 w-3.5" /> {USE_API ? "Connected to API · payments, KYC & GPS are simulated" : "Demo mode: payments, KYC and GPS are simulated"}
+            <FlaskConical className="h-3.5 w-3.5" /> {USE_API ? "Backend workflow · payments simulated · no live shipment tracking" : "Preview mode · connect API for shared bookings"}
           </span>
           <div className="flex items-center gap-3">
             <div className="text-right">

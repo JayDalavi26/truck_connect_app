@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { isActiveBooking } from "@/features/booking/workflow";
 import { getSession } from "@/lib/session";
 import { ADMIN_MONTHLY, BOOKINGS, KYC_QUEUE } from "@/mock-data";
 import { USE_API, bookingService, kycService } from "@/services/api";
@@ -47,7 +48,7 @@ export default function AdminDashboard() {
         <KpiCard icon={UserCheck} label="Registered Drivers" value="2,463" />
         <KpiCard icon={BadgeCheck} label="Verified Drivers" value="2,118" hint="86% of registered" />
         <KpiCard icon={Truck} label="Total Trucks" value="1,936" />
-        <KpiCard icon={Route} label="Active Bookings" value={USE_API ? String(bookings.filter((b) => b.status === "Confirmed" || b.status === "In Transit").length) : "318"} />
+        <KpiCard icon={Route} label="Active Bookings" value={USE_API ? String(bookings.filter((b) => isActiveBooking(b.status)).length) : "318"} />
         <KpiCard icon={CheckCircle2} label="Completed Trips" value={USE_API ? String(bookings.filter((b) => b.status === "Delivered").length) : "10,812"} />
         <KpiCard icon={IndianRupee} label="Total Revenue" value="₹1.67 Cr" hint="Gross booking value, Jul–Dec" />
         <KpiCard icon={FileClock} label="Pending KYC" value={String(pendingKyc)} hint={USE_API ? "Live queue count" : "Oldest waiting 3 days"} />

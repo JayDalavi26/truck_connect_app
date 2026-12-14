@@ -6,6 +6,10 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.HashSet;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -23,11 +27,14 @@ public class Booking {
     @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "customer_id")
     private User customer;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "truck_id")
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "truck_id")
     private Truck truck;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false) @JoinColumn(name = "driver_id")
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "driver_id")
     private User driver;
+
+    @ManyToOne(fetch = FetchType.LAZY) @JoinColumn(name = "quoted_truck_id")
+    private Truck quotedTruck;
 
     @Column(name = "pickup_city", nullable = false) private String pickupCity;
     @Column(name = "destination_city", nullable = false) private String destinationCity;
@@ -36,6 +43,32 @@ public class Booking {
     @Column(name = "weight_tons", nullable = false) private BigDecimal weightTons;
     @Column(name = "goods_value", nullable = false) private long goodsValue;
     private String notes;
+    @Column(name = "pickup_window_start", nullable = false) private String pickupWindowStart;
+    @Column(name = "pickup_window_end", nullable = false) private String pickupWindowEnd;
+    @Column(name = "idempotency_key") private String idempotencyKey;
+    @Column(name = "request_hash") private String requestHash;
+    @Column(name = "delivery_code") private String deliveryCode;
+    @Column(name = "code_failures", nullable = false) private int codeFailures;
+    @Column(name = "code_locked_until") private Instant codeLockedUntil;
+    @Column(nullable = false) private boolean broadcast;
+    @Column(name = "requested_category") private String requestedCategory;
+    @Column(name = "pickup_lat") private Double pickupLat;
+    @Column(name = "pickup_lng") private Double pickupLng;
+    @Column(name = "destination_lat") private Double destinationLat;
+    @Column(name = "destination_lng") private Double destinationLng;
+    @Column(name = "pickup_code") private String pickupCode;
+    @Column(name = "pickup_verified_at") private Instant pickupVerifiedAt;
+    @Column(name = "pickup_code_failures", nullable = false) private int pickupCodeFailures;
+    @Column(name = "pickup_code_locked_until") private Instant pickupCodeLockedUntil;
+
+    @ElementCollection
+    @CollectionTable(name = "booking_declines", joinColumns = @JoinColumn(name = "booking_id"))
+    @Column(name = "driver_id")
+    private Set<Long> declinedDriverIds = new HashSet<>();
+
+    @OneToMany(mappedBy = "booking", cascade = CascadeType.ALL)
+    @OrderBy("id ASC")
+    private List<BookingEvent> events = new ArrayList<>();
 
     @Column(name = "distance_km", nullable = false) private int distanceKm;
     @Column(name = "base_fare", nullable = false) private long baseFare;

@@ -1,48 +1,52 @@
 "use client";
 
-import { Check, Navigation, Phone } from "lucide-react";
-import { useToast } from "@/components/common/toast";
+import { useState } from "react";
+import { ShieldCheck } from "lucide-react";
+import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
-import { inr } from "@/lib/format";
-import type { DriverRequest } from "@/types";
+import { Field, inputClass } from "@/components/ui/field";
+import { TripNavigation } from "@/components/driver/trip-navigation";
+import { JourneyTimeline } from "@/features/booking/journey-timeline";
+import { DRIVER_ACTIONS } from "@/features/booking/workflow";
+import { formatDate } from "@/lib/format";
+import type { BookingDetail, BookingStatus } from "@/types";
 
-const STAGES = ["Assigned", "At pickup", "Goods loaded", "In transit", "Delivered"];
-const ACTIONS = ["Arrived at Pickup", "Confirm Goods Pickup", "Start Trip", "Confirm Delivery"];
-
-export function ActiveTrip({ trip, stage, onAdvance }: { trip: DriverRequest | null; stage: number; onAdvance: () => void }) {
-  const toast = useToast();
+export function ActiveTrip({ trip, busy, onProgress }: {
+  trip: BookingDetail | null; busy: boolean;
+  onProgress: (status: BookingStatus, code?: string) => Promise<boolean>;
+}) {
+  const [code, setCode] = useState("");
+  const action = trip ? DRIVER_ACTIONS[trip.status] : undefined;
+  const pickupCodeRequired = trip?.broadcast && trip.status === "At Pickup" && !trip.pickupVerified;
+  const codeRequired = pickupCodeRequired || trip?.status === "At Dropoff";
+  const submit = async () => {
+    if (action && await onProgress(action.status, codeRequired ? code : undefined)) setCode("");
+  };
   return (
     <Card id="trip">
-      <CardHeader title="Active trip" subtitle={trip ? `${trip.id} · ${trip.customer}` : "Accept a booking request to start a trip"} />
-      {trip ? (
+      <CardHeader title="Selected trip" subtitle={trip?.reference ?? "Accept a request or select an upcoming trip"} action={trip && <StatusBadge status={trip.status} />} />
+      {!trip ? <p className="rounded-xl bg-surface p-6 text-center text-sm text-muted">No accepted trip selected.</p> : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl bg-surface p-4 text-sm">
-              <p className="text-xs text-muted">Pickup</p><p className="font-medium">{trip.pickup}</p>
-              <p className="mt-3 text-xs text-muted">Destination</p><p className="font-medium">{trip.destination}</p>
+          <h3 className="font-semibold">{trip.pickup} → {trip.destination}</h3>
+          <p className="mt-1 text-xs text-muted">{formatDate(trip.pickupDate)} · {trip.pickupWindowStart}–{trip.pickupWindowEnd} IST</p>
+          <p className="mt-3 text-sm text-muted">{trip.truck.name} · {trip.truck.detail} · {trip.weightTons} t {trip.goodsCategory}</p>
+          <TripNavigation trip={trip} />
+          <div className="my-6"><JourneyTimeline booking={trip} /></div>
+          {trip.status === "Accepted" && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Waiting for the customer to confirm the simulated advance. You cannot start pickup yet.</p>}
+          {codeRequired && (
+            <div className="mb-4 rounded-xl bg-green-50 p-4">
+              <p className="mb-3 flex items-center gap-2 text-sm font-semibold text-green-800"><ShieldCheck className="h-4 w-4" />{pickupCodeRequired ? "Verify pickup with the customer before loading" : "Ask the recipient after goods handover"}</p>
+              <Field label={pickupCodeRequired ? "Six-digit pickup code" : "Six-digit delivery code"} htmlFor="verificationCode">
+                <input id="verificationCode" inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} className={inputClass} placeholder="Enter customer code" />
+              </Field>
+              <p className="mt-2 text-xs text-muted">Five failed attempts lock this verification for 15 minutes. Pickup and delivery use different codes.</p>
             </div>
-            <div className="rounded-xl bg-surface p-4 text-sm">
-              <p className="text-xs text-muted">Truck</p><p className="font-medium">Heavy Truck · MH 31 FC 2042</p>
-              <p className="mt-3 text-xs text-muted">Load and fare</p><p className="font-medium">{trip.goods}, {trip.weightTons} t · {inr(trip.fare)}</p>
-            </div>
-          </div>
-          <ol className="mt-5 flex items-center gap-1" aria-label="Trip progress">
-            {STAGES.map((s, i) => (
-              <li key={s} className="flex flex-1 flex-col items-center gap-1.5 text-center">
-                <span className={`grid h-7 w-7 place-items-center rounded-full text-xs font-semibold ${i <= stage ? "bg-accent text-white" : "bg-slate-100 text-muted"}`}>{i < stage ? <Check className="h-4 w-4" /> : i + 1}</span>
-                <span className={`text-[11px] ${i <= stage ? "text-ink" : "text-muted"}`}>{s}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-5 flex flex-wrap gap-2">
-            {stage < ACTIONS.length ? <Button onClick={onAdvance}>{ACTIONS[stage]}</Button> : <p className="text-sm font-medium text-success">Delivered. Settlement will appear in Earnings (simulated).</p>}
-            <Button variant="outline" onClick={() => toast("Calling is disabled in the demo.", "info")}><Phone className="h-4 w-4" /> Contact customer</Button>
-            <Button variant="outline" onClick={() => toast("Turn-by-turn navigation needs a maps API key.", "info")}><Navigation className="h-4 w-4" /> Navigate</Button>
-          </div>
+          )}
+          {action && <Button className="w-full" onClick={submit} disabled={busy || (codeRequired && !/^\d{6}$/.test(code))}>{busy ? "Saving..." : pickupCodeRequired ? "Verify pickup and unlock destination" : action.label}</Button>}
+          {trip.status === "Delivered" && <p className="text-sm font-semibold text-success">Delivery recorded. New bookings require a recipient code. No real payout or balance collection is performed.</p>}
+          <p className="mt-4 text-xs text-muted">Only update stages or operate maps when safe and stationary. Google Maps navigation is separate from customer shipment-status tracking.</p>
         </>
-      ) : (
-        <p className="rounded-xl bg-surface p-6 text-center text-sm text-muted">No active trip right now.</p>
       )}
     </Card>
   );

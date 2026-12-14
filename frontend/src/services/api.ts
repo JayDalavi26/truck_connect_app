@@ -4,7 +4,7 @@ import { calculateFare } from "@/lib/fare";
 import { getToken, type Session } from "@/lib/session";
 import { KEYS, load } from "@/lib/storage";
 import { KYC_QUEUE, TRUCKS } from "@/mock-data";
-import type { Booking, BookingDetail, BookingSearch, FareBreakdown, KycDocument, KycStatus, Role, Truck } from "@/types";
+import type { Booking, BookingDetail, BookingSearch, BookingStatus, DriverWorkspace, FareBreakdown, GeoPoint, KycDocument, KycStatus, Role, Truck } from "@/types";
 
 /**
  * With NEXT_PUBLIC_API_BASE_URL set (see .env.example) every call below goes to the Spring Boot API.
@@ -79,6 +79,16 @@ export const truckService = {
       weightTons: String(search?.weightTons ?? 0),
       category: search?.truckCategory ?? "Any",
     });
+    if (search) {
+      params.set("pickupDate", search.date);
+      params.set("destination", search.destination);
+      params.set("pickupWindowStart", search.pickupWindowStart ?? "09:00");
+      params.set("pickupWindowEnd", search.pickupWindowEnd ?? "11:00");
+      if (search.pickupLocation && search.destinationLocation) {
+        params.set("pickupLat", String(search.pickupLocation.lat)); params.set("pickupLng", String(search.pickupLocation.lng));
+        params.set("destinationLat", String(search.destinationLocation.lat)); params.set("destinationLng", String(search.destinationLocation.lng));
+      }
+    }
     return request<Truck[]>(`/trucks/available?${params}`);
   },
 };
@@ -90,39 +100,45 @@ export const fareService = {
       truckId: Number(truck.id),
       pickup: search.pickup,
       destination: search.destination,
+      pickupLocation: search.pickupLocation,
+      destinationLocation: search.destinationLocation,
     });
   },
 };
 
-export interface ConfirmedBooking { reference: string; paidAt: string; fare: FareBreakdown; detail?: BookingDetail }
-
 export const bookingService = {
-  /** Creates the booking and records the simulated 20% advance. */
-  async confirm(search: BookingSearch, truck: Truck): Promise<ConfirmedBooking> {
-    if (!USE_API) {
-      await wait(900);
-      return { reference: `TC-${Math.floor(25000 + Math.random() * 9000)}`, paidAt: new Date().toISOString(), fare: calculateFare(truck, search.tripKm) };
-    }
-    const created = await post<BookingDetail>("/bookings", {
+  async create(search: BookingSearch, truck: Truck, idempotencyKey: string): Promise<BookingDetail> {
+    return request<BookingDetail>("/bookings", { method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body: JSON.stringify({
       truckId: Number(truck.id),
       pickup: search.pickup,
       destination: search.destination,
       pickupDate: search.date,
       goodsCategory: search.goodsCategory,
+      truckCategory: search.truckCategory,
       weightTons: search.weightTons,
       goodsValue: search.goodsValue,
       notes: search.notes,
-    });
-    const paid = await post<BookingDetail>(`/bookings/${created.reference}/advance-payment`);
-    return { reference: paid.reference, paidAt: new Date().toISOString(), fare: paid.fare, detail: paid };
+      pickupWindowStart: search.pickupWindowStart ?? "09:00",
+      pickupWindowEnd: search.pickupWindowEnd ?? "11:00",
+      pickupLocation: search.pickupLocation,
+      destinationLocation: search.destinationLocation,
+    }) });
+  },
+
+  async payAdvance(reference: string): Promise<BookingDetail> {
+    return post<BookingDetail>(`/bookings/${encodeURIComponent(reference)}/advance-payment`);
+  },
+
+  async cancel(reference: string): Promise<BookingDetail> {
+    return post<BookingDetail>(`/bookings/${encodeURIComponent(reference)}/cancel`);
   },
 
   async mine(): Promise<Booking[]> {
     return request<Booking[]>("/bookings/mine");
   },
 
-  async get(reference: string): Promise<BookingDetail> {
-    return request<BookingDetail>(`/bookings/${encodeURIComponent(reference)}`);
+  async get(reference: string, signal?: AbortSignal): Promise<BookingDetail> {
+    return request<BookingDetail>(`/bookings/${encodeURIComponent(reference)}`, { signal });
   },
 
   async adminList(status?: string, q?: string): Promise<Booking[]> {
@@ -131,6 +147,30 @@ export const bookingService = {
     if (q) params.set("q", q);
     const qs = params.toString();
     return request<Booking[]>(`/admin/bookings${qs ? `?${qs}` : ""}`);
+  },
+};
+
+export const driverService = {
+  workspace(signal?: AbortSignal): Promise<DriverWorkspace> {
+    return request<DriverWorkspace>("/driver/workspace", { signal });
+  },
+
+  availability(online: boolean): Promise<DriverWorkspace> {
+    return request<DriverWorkspace>("/driver/availability", { method: "PUT", body: JSON.stringify({ online }) });
+  },
+
+  location(point: GeoPoint): Promise<DriverWorkspace> {
+    return request<DriverWorkspace>("/driver/location", { method: "PUT", body: JSON.stringify(point) });
+  },
+
+  respond(reference: string, action: "accept" | "reject"): Promise<BookingDetail> {
+    return post<BookingDetail>(`/driver/bookings/${encodeURIComponent(reference)}/${action}`);
+  },
+
+  progress(reference: string, status: BookingStatus, code?: string): Promise<BookingDetail> {
+    return post<BookingDetail>(`/driver/bookings/${encodeURIComponent(reference)}/progress`, {
+      status, deliveryCode: status === "Delivered" ? code : undefined, pickupCode: status === "Loading" ? code : undefined,
+    });
   },
 };
 

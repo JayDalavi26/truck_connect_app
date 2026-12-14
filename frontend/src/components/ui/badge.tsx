@@ -19,8 +19,8 @@ export function Badge({ tone = "neutral", children }: { tone?: Tone; children: R
 
 const STATUS_TONE: Record<string, Tone> = {
   Delivered: "success", Verified: "success", Available: "success", Paid: "success",
-  "In Transit": "info", "On Trip": "info",
-  Confirmed: "accent",
+  "In Transit": "info", "On Trip": "info", "At Pickup": "info", Loading: "info", "At Dropoff": "info",
+  Confirmed: "accent", Accepted: "accent",
   Pending: "warning", Requested: "warning", "Resubmission Required": "warning", Maintenance: "warning",
   Rejected: "danger", Cancelled: "danger",
   "Not Submitted": "neutral",

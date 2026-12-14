@@ -1,109 +1,114 @@
 "use client";
 
-import { CheckCircle2, ClipboardList, CreditCard, MapPinned } from "lucide-react";
+import { ClipboardList, Send } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { EmptyState } from "@/components/common/empty-state";
 import { PageHeader } from "@/components/common/page-header";
 import { useToast } from "@/components/common/toast";
-import { Badge } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
+import { ConnectionNotice } from "@/features/booking/connection-notice";
 import { FareBreakdownView } from "@/features/booking/fare-breakdown";
-import { calculateFare } from "@/lib/fare";
-import { formatDate, inr } from "@/lib/format";
-import { getSession } from "@/lib/session";
+import { FarePolicy } from "@/features/booking/fare-policy";
+import { payloadFit } from "@/features/booking/workflow";
+import { formatDate } from "@/lib/format";
 import { KEYS, load, save } from "@/lib/storage";
-import { ApiError, USE_API, authService, bookingService, fareService, type ConfirmedBooking, type UserProfile } from "@/services/api";
+import { USE_API, bookingService, fareService } from "@/services/api";
 import type { BookingSearch, FareBreakdown, Truck } from "@/types";
 
+interface RequestIdentity { fingerprint: string; key: string }
+
 export default function ConfirmPage() {
+  const router = useRouter();
   const toast = useToast();
+  const [draft, setDraft] = useState<{ search: BookingSearch; truck: Truck; key: string } | null>(null);
   const [ready, setReady] = useState(false);
-  const [search, setSearch] = useState<BookingSearch | null>(null);
-  const [truck, setTruck] = useState<Truck | null>(null);
-  const [confirmed, setConfirmed] = useState<ConfirmedBooking | null>(null);
-  const [estimate, setEstimate] = useState<FareBreakdown | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(null);
-  const [paying, setPaying] = useState(false);
+  const [fare, setFare] = useState<FareBreakdown | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [revision, setRevision] = useState(0);
 
   useEffect(() => {
-    const s = load<BookingSearch | null>(KEYS.search, null);
-    const t = load<Truck | null>(KEYS.truck, null);
-    setSearch(s);
-    setTruck(t);
-    setConfirmed(load<ConfirmedBooking | null>(KEYS.booking, null));
-    if (USE_API) {
-      if (getSession()?.token) authService.me().then(setProfile).catch(() => {});
-      if (s && t) fareService.estimate(t, s).then(setEstimate).catch(() => {});
+    const savedBooking = load<{ reference: string } | null>(KEYS.booking, null);
+    if (savedBooking?.reference) {
+      router.replace(`/customer/bookings/${encodeURIComponent(savedBooking.reference)}`);
+      return;
+    }
+    const search = load<BookingSearch | null>(KEYS.search, null);
+    const truck = load<Truck | null>(KEYS.truck, null);
+    if (search && truck) {
+      const fingerprint = JSON.stringify({ search, truckId: truck.id });
+      const previous = load<RequestIdentity | null>(KEYS.request, null);
+      const identity = previous?.fingerprint === fingerprint ? previous : { fingerprint, key: crypto.randomUUID() };
+      save(KEYS.request, identity);
+      setDraft({ search, truck, key: identity.key });
     }
     setReady(true);
-  }, []);
+  }, [router]);
 
-  if (!ready) return <div className="h-96 animate-pulse rounded-2xl bg-slate-200/70" />;
-  if (!search || !truck) {
-    return <EmptyState icon={ClipboardList} title="No booking in progress" text="Search for a route and select a truck to see your booking here." action={<ButtonLink href="/customer/book">Book a Truck</ButtonLink>} />;
-  }
+  useEffect(() => {
+    if (!draft || !USE_API) return;
+    let active = true;
+    setError(null);
+    setFare(null);
+    fareService.estimate(draft.truck, draft.search)
+      .then((estimate) => { if (active) setFare(estimate); })
+      .catch((cause: unknown) => { if (active) setError(cause instanceof Error ? cause.message : "Could not load a server estimate."); });
+    return () => { active = false; };
+  }, [draft, revision]);
 
-  const fare = confirmed?.fare ?? estimate ?? calculateFare(truck, search.tripKm);
-  const sessionUser = getSession()?.user;
-  const customerRows: [string, string][] = confirmed?.detail
-    ? [
-        ["Name", confirmed.detail.customer.name],
-        ["Mobile", confirmed.detail.customer.detail],
-        ["Company", confirmed.detail.customer.extra ?? "Individual shipper"],
-      ]
-    : [
-        ["Name", profile?.name ?? sessionUser?.name ?? "Parth Deshmukh"],
-        ["Mobile", profile?.mobile ? `+91 ${profile.mobile}` : "+91 98XXX XXX21 (demo)"],
-        ["City", profile?.city ?? search.pickup],
-      ];
-
-  const pay = async () => {
-    setPaying(true);
+  const send = async () => {
+    if (!draft || !fare) return;
+    setSending(true);
+    setError(null);
     try {
-      const c = await bookingService.confirm(search, truck);
-      save(KEYS.booking, c);
-      setConfirmed(c);
-      toast(`Booking ${c.reference} confirmed. Advance payment simulated.`);
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : "Couldn’t complete the booking. Please try again.", "error");
+      const detail = await bookingService.create(draft.search, draft.truck, draft.key);
+      save(KEYS.booking, { reference: detail.reference });
+      toast("Request broadcast to eligible nearby drivers. The first valid acceptance wins.");
+      router.push(`/customer/bookings/${encodeURIComponent(detail.reference)}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not send this request. Retry with the same request.");
     } finally {
-      setPaying(false);
+      setSending(false);
     }
   };
 
-  const rows = (items: [string, string][]) => (
-    <dl className="space-y-2 text-sm">{items.map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="text-muted">{k}</dt><dd className="text-right font-medium">{v}</dd></div>)}</dl>
-  );
+  if (!ready) return <p role="status" className="p-6 text-muted">Loading your booking draft...</p>;
+  if (!USE_API) return <ConnectionNotice />;
+  if (!draft) return <EmptyState icon={ClipboardList} title="No request in progress" text="Choose your load, pickup window and a suitable truck first." action={<ButtonLink href="/customer/book">Book a truck</ButtonLink>} />;
+  if (!draft.search.pickupLocation || !draft.search.destinationLocation) return <EmptyState icon={ClipboardList} title="Choose map pins first" text="This draft predates map-based dispatch. Pin pickup and destination before requesting." action={<ButtonLink href="/customer/book">Choose locations</ButtonLink>} />;
 
+  const { search, truck } = draft;
   return (
     <>
-      <PageHeader
-        title={confirmed ? "Booking confirmed" : "Review and confirm"}
-        subtitle={confirmed ? `Reference ${confirmed.reference}. Your driver has been notified (simulated).` : "Check the details, then pay the 20% advance to lock in this truck."}
-        action={confirmed && <ButtonLink href="/customer/tracking"><MapPinned className="h-4 w-4" /> Track shipment</ButtonLink>}
-      />
-      {confirmed && (
-        <div className="mb-6 flex items-center gap-3 rounded-2xl bg-green-50 p-4 text-sm text-green-800 ring-1 ring-green-600/20">
-          <CheckCircle2 className="h-5 w-5" /> Advance of {inr(fare.advance)} recorded as a demo payment. No real money moved.
+      <PageHeader title="Review your truck request" subtitle="No money is taken now. Driver acceptance comes first, then you can simulate the advance." action={<ButtonLink href="/customer/trucks" variant="outline">Change truck</ButtonLink>} />
+      <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title={`${search.pickup} → ${search.destination}`} subtitle={`${formatDate(search.date)} · Pickup ${search.pickupWindowStart ?? "09:00"}–${search.pickupWindowEnd ?? "11:00"} (India time)`} />
+            <p className="text-sm">{search.weightTons} t of {search.goodsCategory} · {truck.category}</p>
+            <p className="mt-2 text-sm text-muted">Tariff example: {truck.category}. The first eligible nearby driver to accept will be assigned, not necessarily {truck.driverName}.</p>
+            <p className="mt-4 rounded-xl bg-green-50 p-4 text-sm text-green-800">{payloadFit(truck, search.weightTons)} Dimensions, body type and handling requirements still need manual agreement.</p>
+            {search.notes && <p className="mt-4 text-sm text-muted">Instructions: {search.notes}</p>}
+          </Card>
+          <Card>
+            <CardHeader title="What happens next?" />
+            <ol className="list-inside list-decimal space-y-3 text-sm text-muted">
+              <li>Your request is shown to online, suitable drivers with a recent position within 10 km of your pickup.</li>
+              <li>Only the first eligible acceptance can win. A decline hides it for that driver only.</li>
+              <li>After acceptance, review the saved fare and simulate the 20% advance.</li>
+              <li>At pickup, share the pickup code to unlock destination directions. Share the separate delivery code only at final handover.</li>
+            </ol>
+            <p className="mt-4 text-xs text-muted">Your saved offer fare is the same whichever eligible driver accepts. Vehicle category is enforced only if you required one. Pickup and destination remain approximate-distance pricing, not a Google road-distance quote. No payment gateway is connected.</p>
+          </Card>
         </div>
-      )}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="grid gap-6 sm:grid-cols-2 lg:col-span-2">
-          <Card><CardHeader title="Customer" />{rows(customerRows)}</Card>
-          <Card><CardHeader title="Driver" />{rows([["Name", truck.driverName], ["Rating", `${truck.driverRating} ★ · ${truck.trips} trips`], ["Verification", truck.verified ? "Verified" : "Pending"]])}</Card>
-          <Card><CardHeader title="Truck" />{rows([["Type", truck.category], ["Registration", truck.registration], ["Capacity", `${truck.capacityTons} t`]])}</Card>
-          <Card><CardHeader title="Pickup and delivery" />{rows([["Route", `${search.pickup} → ${search.destination}`], ["Pickup date", formatDate(search.date)], ["Goods", `${search.weightTons} t ${search.goodsCategory}`], ["Declared value", inr(search.goodsValue)]])}</Card>
-        </div>
-        <Card className="h-fit">
-          <CardHeader title="Fare breakdown" action={<Badge tone={confirmed ? "success" : "warning"}>{confirmed ? "Advance paid (demo)" : "Payment pending"}</Badge>} />
-          <FareBreakdownView fare={fare} />
-          {!confirmed && (
-            <Button className="mt-6 w-full py-3" onClick={pay} disabled={paying}>
-              <CreditCard className="h-4 w-4" /> {paying ? "Processing demo payment…" : `Pay ${inr(fare.advance)} advance`}
-            </Button>
-          )}
-          <p className="mt-3 text-xs text-muted">{USE_API ? "Payments are recorded as simulated transactions in the backend." : "Payments are simulated. A payment gateway connects in the Spring Boot phase."}</p>
+        <Card className="h-fit space-y-5">
+          <CardHeader title="Server fare estimate" />
+          {error && <div role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-800">{error}<button className="ml-2 underline" onClick={() => setRevision((value) => value + 1)}>Reload estimate</button></div>}
+          {fare ? <FareBreakdownView fare={fare} /> : <p role="status" className="text-sm text-muted">{error ? "A server estimate is required before requesting." : "Loading the server estimate..."}</p>}
+          <Button className="w-full" onClick={send} disabled={!fare || sending || !truck.verified}><Send className="h-4 w-4" />{sending ? "Saving request..." : "Request nearby drivers"}</Button>
+          <FarePolicy />
         </Card>
       </div>
     </>

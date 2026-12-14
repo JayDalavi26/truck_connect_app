@@ -9,7 +9,7 @@ import { useForm } from "react-hook-form";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Field, inputClass } from "@/components/ui/field";
 import { CITIES, GOODS_CATEGORIES, getTripKm } from "@/constants/catalog";
-import { quickSearchSchema, type QuickSearch } from "@/features/booking/schemas";
+import { pickupDateBounds, quickSearchSchema, type QuickSearch } from "@/features/booking/schemas";
 import { KEYS, remove, save } from "@/lib/storage";
 import { HERO_IMAGE } from "@/mock-data";
 import type { BookingSearch } from "@/types";
@@ -22,14 +22,15 @@ export function Hero() {
   });
 
   const onSubmit = (v: QuickSearch) => {
-    const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    const { tomorrow } = pickupDateBounds();
     const search: BookingSearch = {
-      ...v, date: today, goodsValue: 50000, truckCategory: "Any", notes: "",
+      ...v, date: tomorrow, pickupWindowStart: "09:00", pickupWindowEnd: "11:00", goodsValue: 50000, truckCategory: "Any", notes: "",
       tripKm: getTripKm(v.pickup, v.destination),
     };
     remove(KEYS.booking);
+    remove(KEYS.request);
     save(KEYS.search, search);
-    router.push("/customer/trucks");
+    router.push("/customer/book");
   };
 
   return (

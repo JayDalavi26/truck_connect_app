@@ -4,6 +4,7 @@ import com.truckconnect.kyc.KycStatus;
 import com.truckconnect.user.User;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
+import java.time.Instant;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -48,6 +49,9 @@ public class Truck {
 
     @Column(name = "current_lng", nullable = false)
     private double currentLng;
+
+    @Column(name = "location_updated_at")
+    private Instant locationUpdatedAt;
 
     @Column(name = "image_url")
     private String imageUrl;

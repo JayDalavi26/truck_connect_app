@@ -16,8 +16,14 @@ public class BookingController {
 
     @PostMapping("/api/v1/bookings")
     @ResponseStatus(HttpStatus.CREATED)
-    public BookingDetail create(@AuthenticationPrincipal AuthUser caller, @Valid @RequestBody CreateBookingRequest req) {
-        return bookings.create(caller, req);
+    public BookingDetail create(@AuthenticationPrincipal AuthUser caller, @Valid @RequestBody CreateBookingRequest req,
+                                @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKey) {
+        return bookings.create(caller, req, idempotencyKey);
+    }
+
+    @PostMapping("/api/v1/bookings/{reference}/cancel")
+    public BookingDetail cancel(@AuthenticationPrincipal AuthUser caller, @PathVariable String reference) {
+        return bookings.cancel(caller, reference);
     }
 
     @PostMapping("/api/v1/bookings/{reference}/advance-payment")

@@ -1,4 +1,4 @@
-# TruckConnect API (Spring Boot)
+# TruckConnect prototype API (Spring Boot)
 
 Java 21 · Spring Boot 3.4 · PostgreSQL 16 · Flyway · Spring Security with JWT
 
@@ -10,15 +10,23 @@ docker compose up -d        # PostgreSQL on localhost:5432
 mvn spring-boot:run         # API on http://localhost:8080
 ```
 
-Flyway creates the schema (`V1__schema.sql`) and loads the demo data (`V2__seed_demo_data.sql`) on first start. To reset the database: `docker compose down -v`, then start again.
+Flyway creates the schema, loads demo data, and applies the additive V3 lifecycle and V4 map/dispatch migrations. Existing V1-V3 migrations are unchanged by V4. V3 closes the two historical demo in-transit trips and replaces the fleet-wide `ON_TRIP` reservation flag with dated booking reservations. V4 adds map pins, quoted versus assigned trucks, position timestamps, per-driver declines and pickup verification. Existing imported rows begin with one persisted snapshot event, not an invented complete history. To reset a disposable database: `docker compose down -v`, then start again.
 
-Then point the frontend at it. In the project root create `.env.local`:
+For a persistent, database-server-free local demo:
+
+```bash
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+This uses H2 in PostgreSQL compatibility mode and stores data under `backend/.data/`. Do not run two app instances against the same local file. PostgreSQL remains the default. Java 21 is the source target; Lombok 1.18.42 also supports building on the installed Java 25.
+
+Then point the frontend at it. In `frontend/`, create `.env.local`:
 
 ```
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api/v1
 ```
 
-and restart `npm run dev`. Delete that line to go back to mock data.
+and restart the frontend development server.
 
 ## Demo accounts (password `Demo@123`)
 
@@ -31,21 +39,136 @@ and restart `npm run dev`. Delete that line to go back to mock data.
 | POST | /auth/login | public | Email or mobile + password, returns a JWT |
 | POST | /auth/register | public | Customer, driver or owner sign-up |
 | GET | /auth/me | signed in | Current user |
-| GET | /trucks/available?pickup=&weightTons=&category= | public | Available trucks within 50 km of the pickup city, nearest first |
+| GET | /trucks/available?pickup=&weightTons=&category= | public | Verified trucks with online drivers within approximately 50 km; payload-fit, nearest first |
 | POST | /fares/estimate | public | Fare breakdown for a truck and route |
-| POST | /bookings | customer | Create a booking (fare computed on the server) |
-| POST | /bookings/{ref}/advance-payment | customer | Record the **simulated** 20% advance and confirm the booking |
+| POST | /bookings | customer | Create an unreserved request; optional `Idempotency-Key` header |
+| POST | /bookings/{ref}/advance-payment | owning customer | After driver acceptance only, record the **simulated** 20% advance |
+| POST | /bookings/{ref}/cancel | owning customer | Cancel Requested/Accepted before any advance; no refund simulation |
 | GET | /bookings/mine | customer | My bookings |
 | GET | /bookings/{ref} | customer, driver, admin | Booking detail with fare breakdown |
+| GET | /driver/workspace | driver | `{online, bookings, location, locationUpdatedAt}`; own trips plus eligible nearby broadcasts |
+| PUT | /driver/availability | driver | Body `{ "online": true }`; returns the same workspace |
+| PUT | /driver/location | online driver | Body `{ "lat": 21.15, "lng": 79.09 }`; save self-reported position for the assigned truck |
+| POST | /driver/bookings/{ref}/accept | eligible driver | Atomically claim a broadcast and reserve the occupied window |
+| POST | /driver/bookings/{ref}/reject | eligible driver | Hide a broadcast only for this driver; legacy selected requests are cancelled |
+| POST | /driver/bookings/{ref}/progress | assigned driver | Body `{ "status": "At Pickup" }`, sequential lifecycle progression |
 | GET | /admin/bookings?status=&q= | admin | All bookings, searchable |
 | GET | /admin/kyc | admin | KYC review queue |
 | PATCH | /admin/kyc/{id} | admin | Approve, reject or request resubmission |
 
 Errors return `{ "message": "...", "fieldErrors": { "field": "..." } }`.
 
+## Booking contract and lifecycle
+
+Creation accepts `truckId`, `pickup`, `destination`, `pickupDate` (`yyyy-MM-dd`), `goodsCategory`, `weightTons`, `goodsValue`, `notes`, and optional `pickupWindowStart` / `pickupWindowEnd` (`HH:mm`, default `09:00` / `11:00`). Times use **Asia/Kolkata**. Dates are limited to today through 30 days ahead, windows must last 30 minutes–4 hours within one day, and an already-ended window is rejected.
+
+The website additionally supplies `pickupLocation` and `destinationLocation`,
+each `{lat, lng}`, and `truckCategory` (`Any` or a required category). Both points
+must be supplied together, be finite and within latitude/longitude bounds, and
+be at least 100 metres apart. Address labels may be up to 300 characters; two
+different pins in the same city are supported. These requests are broadcasts.
+`truckId` identifies the quote basis, saved separately as `quoted_truck_id`;
+`driver_id` and `truck_id` stay null until acceptance. The fare stays unchanged
+when another eligible truck wins. City-only legacy calls retain selected-truck
+behavior and supported-city validation.
+
+Supported cargo labels: `Industrial Machinery`, `Electronics`, `Furniture & Household`, `Agricultural Produce`, `FMCG & Retail`, `Construction Material`, `Pharmaceuticals`, `Textiles`, `Other`. These are descriptive labels, **not certifications**. Fit checks compare payload weight only. Body dimensions, temperature control, cargo handling, hazardous-goods capability, and loading access are not recorded or inferred.
+
+Send a stable `Idempotency-Key` (1–100 ASCII letters/digits or `._:-`) when creating a request. Retries with that key and identical payload recover the same reference, including its current state; changing the payload returns HTTP 409. Keys are scoped to the customer. Missing pickup times are normalized to defaults. Use a new key when deliberately requesting another truck after rejection or cancellation. CORS permits this header.
+
+```text
+Requested → Accepted → Confirmed → At Pickup → Loading → In Transit → At Dropoff → Delivered
+     └─────────┴──→ Cancelled (only before the simulated advance)
+```
+
+Any eligible nearby driver can accept a broadcast; only the winner may load its
+full booking detail or progress it. A decline is per-driver, not global
+cancellation. Legacy selected requests retain assigned-driver acceptance and
+global rejection. Only the owning customer records the advance/cancels. There is
+no offer countdown or automatic expiry. Acceptance reserves the window but records
+no money. Going offline stops discovery and new acceptance/payment, but does not
+cancel accepted bookings or prevent completion of an existing paid trip.
+
+For broadcasts the simulated advance generates distinct six-digit pickup and
+delivery codes. After `At Pickup`, post `{ "status": "Loading", "pickupCode": "123456" }`.
+Only successful pickup verification sets `pickupVerified` and exposes
+`destinationLocation` to the driver. Before this, the driver gets pickup
+coordinates but destination coordinates are null; the destination label is
+still visible for offer evaluation. Both codes are always null in driver
+responses. The pickup code has its own persistent five-attempt/15-minute lockout.
+Destination-map gating is not a claim that the destination address is secret.
+
+Driver pickup progression cannot start before the pickup window. For delivery, post:
+
+```json
+{ "status": "Delivered", "deliveryCode": "123456" }
+```
+
+The real six-digit code is generated securely when the simulated advance is recorded and is returned **only to the owning customer or admin**. Drivers receive `deliveryCode: null` in every detail/workspace/action response. Imported paid active rows receive a code when the owning customer/admin opens the detail. Five incorrect or malformed code attempts persistently lock verification for 15 minutes; the correct code also cannot bypass that lock. Codes are never logged by the application. Treat the demo database and any client/request logging as sensitive; this is not a production proof-of-delivery system.
+
+`BookingDetail` includes `pickupWindowStart`, `pickupWindowEnd`, `deliveryCode`,
+`timeline: [{status, at}]`, `pickupLocation`, `destinationLocation`, `pickupCode`,
+`pickupVerified`, and `broadcast`. Timestamps are persisted ISO instants. Repeating
+an already-current progression returns current state without another transition;
+duplicate advances never create another payment. Invalid skips return 409.
+Workspace includes eligible open broadcasts plus own current/upcoming and recent
+closed assignments; other drivers cannot retrieve a claimed booking.
+
+## Scheduling and concurrency
+
+Discovery also accepts optional `pickupDate`, `pickupWindowStart`, `pickupWindowEnd`, and `destination`. If any scheduling parameter is supplied, date and destination are required; omitted times use the same defaults. Legacy unscheduled searches still work, but are not an availability guarantee. The backend rechecks verification, online availability, capacity, route/cargo and overlap at acceptance and advance.
+
+Occupied time is a **planning approximation**: pickup window start through window end + distance at 35 km/h + a two-hour loading/unloading buffer. Distance is pin-to-pin Haversine x 1.3 (city centres for legacy calls), not road routing. Overlapping truck or driver reservations are rejected. Requested bookings do not reserve resources; accepting one competing request can therefore make another unfulfillable. A late unfinished pickup/loading/transit/dropoff continues blocking the resources after its estimated end until delivered. Delivery or unpaid cancellation releases the dated reservation without blocking unrelated future dates.
+
+Broadcast eligibility uses a 10 km straight-line radius, a position saved within
+five minutes, online status, verified/available vehicle, sufficient payload,
+requested category and no overlapping reservation. The workspace re-evaluates
+these conditions, and acceptance rechecks under locks. The frontend polls every
+four seconds and shares device position every 30 seconds while online and enabled;
+manual positions are also accepted, so this is not authenticated GPS evidence.
+Geographic discovery adds `pickupLat`, `pickupLng`, `destinationLat`,
+`destinationLng` query parameters and uses the same radius/freshness rules.
+
+Acceptance locks the candidate driver, candidate truck, then the **shared booking
+row** with `PESSIMISTIC_WRITE`, refreshes it, checks Requested and atomically writes
+the winner. Competing drivers therefore cannot both succeed, even across app
+instances; a Java `synchronized` block would not provide that guarantee.
+Reservations for the same driver/truck serialize on the same resource rows.
+Assigned mutations use driver -> truck -> booking locks. Unassigned customer
+mutations only lock the booking; a concurrent assignment is surfaced as a
+refresh-and-retry conflict rather than taking resource locks in reverse order.
+Creation retries serialize by customer. Database uniqueness additionally enforces
+one payment of each logical type per booking and one idempotency key per customer.
+
+## Pricing and waiting policy
+
+All quotes and advances are **simulated**, in whole rupees. The stored quote contains base fare, distance × truck rate, loading, estimated tolls, and a fixed additional charge, with a 20% simulated advance and remaining balance. No payment gateway or actual transfer exists; delivery does not secretly charge the balance.
+
+The quoted fare is fixed for this slice. **No automatic waiting surcharge is calculated or collected**, and the pickup window is a scheduling commitment, not a billing timer. There is no measured waiting clock, GPS arrival evidence, cancellation fee or refund workflow. Customer cancellation after the simulated advance is explicitly disallowed. Real waiting rules, disputes, final settlement and refunds require a future payment/operations workflow.
+
+## Validation
+
+```bash
+cd backend
+mvn test
+mvn package
+```
+
+The thirteen H2 integrations run Flyway/JPA validation and exercise ownership,
+legacy behavior, duplicate advances, idempotency, scheduling, persisted timelines,
+two-driver simultaneous HTTP acceptance (exactly one 200 and one 409), per-driver
+decline, eligibility freshness/radius/payload/category, code redaction, and separate
+pickup/delivery lockouts. They do not launch a listening server. PostgreSQL has
+parallel V3/V4 migrations; execute them against a disposable PostgreSQL instance
+before deployment. Live Google Maps is a frontend configuration/verification step.
+
 ## Data model
 
-`users` (all roles) · `trucks` (owner, driver, status, GPS position) · `bookings` (route, goods, itemised fare, status) · `payments` · `kyc_documents`. Money is stored in whole rupees. The seed's fares are computed with the same formula as `FareService`, so the numbers on screen match the database.
+`users` (roles, online status) · `trucks` (owner, driver, verification, last reported
+position/time) · `bookings` (pins, quoted/assigned vehicle, goods, window, fare,
+status, retry key, pickup/delivery codes and independent attempt state) ·
+`booking_declines` · `booking_events` · `payments` · `kyc_documents`.
+Money is stored in whole rupees.
 
 ## Configuration
 
@@ -57,4 +180,10 @@ Errors return `{ "message": "...", "fieldErrors": { "field": "..." } }`.
 
 ## Still simulated
 
-Payments are recorded as `SIMULATED` and no gateway is called. KYC decisions are real database updates, but no documents are uploaded or checked. Truck positions are fixed seed coordinates, with no live GPS. Distances are straight-line × 1.3 between city centres until a routing API is added.
+Payments are `SIMULATED`; no gateway is called. KYC decisions update the database,
+but no documents are uploaded/checked. Drivers self-report positions; there is no
+customer-facing continuous tracking, location attestation or road ETA guarantee.
+Distance pricing uses Haversine x 1.3, not routed distance. Broadcast filtering
+currently scans open requests; a production rollout needs spatial/time indexing,
+bounded/paginated candidate queries, expiry, push delivery and operational controls.
+Return loads remain demo-only. This is not a production logistics/settlement system.

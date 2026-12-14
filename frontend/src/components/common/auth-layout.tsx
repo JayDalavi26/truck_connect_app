@@ -1,7 +1,8 @@
 import { CheckCircle2 } from "lucide-react";
 import { Logo } from "@/components/common/logo";
+import { USE_API } from "@/services/api";
 
-const POINTS = ["Verified drivers and trucks", "Itemised fares before you book", "Live tracking until delivery"];
+const POINTS = ["Payload-fit truck guidance", "Itemised fares before you request", "Shared pickup-to-delivery timeline"];
 
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: React.ReactNode }) {
   return (
@@ -14,7 +15,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
             {POINTS.map((p) => <li key={p} className="flex items-center gap-3 text-white/75"><CheckCircle2 className="h-5 w-5 text-accent" />{p}</li>)}
           </ul>
         </div>
-        <p className="text-xs text-white/40">Prototype: accounts are simulated and nothing is sent to a server.</p>
+        <p className="text-xs text-white/40">{USE_API ? "Connected prototype: accounts and trips are saved by the API. Payment and GPS are not real integrations." : "Preview mode: connect the API to test shared customer and driver workflows."}</p>
       </aside>
       <main className="flex items-center justify-center p-6 sm:p-10">
         <div className="w-full max-w-md">

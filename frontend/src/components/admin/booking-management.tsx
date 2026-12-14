@@ -6,8 +6,9 @@ import { BookingsTable } from "@/components/customer/bookings-table";
 import { Card, CardHeader } from "@/components/ui/card";
 import { inputClass } from "@/components/ui/field";
 import type { Booking, BookingStatus } from "@/types";
+import { JOURNEY_STAGES } from "@/features/booking/workflow";
 
-const STATUSES: (BookingStatus | "All")[] = ["All", "Requested", "Confirmed", "In Transit", "Delivered", "Cancelled"];
+const STATUSES: (BookingStatus | "All")[] = ["All", ...JOURNEY_STAGES, "Cancelled"];
 
 export function BookingManagement({ bookings }: { bookings: Booking[] }) {
   const [query, setQuery] = useState("");

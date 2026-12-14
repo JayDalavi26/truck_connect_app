@@ -1,4 +1,5 @@
 import type { Role } from "@/types";
+import { KEYS } from "@/lib/storage";
 
 const SESSION_KEY = "tc.auth";
 
@@ -21,6 +22,7 @@ export function clearSession(): void {
   try {
     window.localStorage.removeItem(SESSION_KEY);
     window.sessionStorage.removeItem(SESSION_KEY);
+    for (const key of [KEYS.search, KEYS.truck, KEYS.booking, KEYS.request]) window.localStorage.removeItem(key);
   } catch {
     /* ignore */
   }

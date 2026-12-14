@@ -25,7 +25,7 @@ public final class CityDirectory {
         double dLng = Math.toRadians(lng2 - lng1);
         double h = Math.pow(Math.sin(dLat / 2), 2)
             + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.pow(Math.sin(dLng / 2), 2);
-        return 2 * 6371 * Math.asin(Math.sqrt(h));
+        return 2 * 6371 * Math.asin(Math.sqrt(Math.min(1, h)));
     }
 
     /** Straight-line distance multiplied by a 1.3 road factor, rounded to whole kilometres. */

@@ -8,7 +8,7 @@ export type TruckCategory =
   | "Heavy Truck"
   | "Container Truck";
 
-export type BookingStatus = "Requested" | "Confirmed" | "In Transit" | "Delivered" | "Cancelled";
+export type BookingStatus = "Requested" | "Accepted" | "Confirmed" | "At Pickup" | "Loading" | "In Transit" | "At Dropoff" | "Delivered" | "Cancelled";
 export type KycStatus = "Not Submitted" | "Pending" | "Verified" | "Rejected" | "Resubmission Required";
 export type FleetStatus = "Available" | "On Trip" | "Maintenance";
 
@@ -49,7 +49,13 @@ export interface BookingSearch {
   truckCategory: string;
   notes: string;
   tripKm: number;
+  pickupWindowStart?: string;
+  pickupWindowEnd?: string;
+  pickupLocation?: GeoPoint;
+  destinationLocation?: GeoPoint;
 }
+
+export interface GeoPoint { lat: number; lng: number }
 
 export interface FareBreakdown {
   baseFare: number;
@@ -116,4 +122,20 @@ export interface BookingDetail {
   truck: PartyDto;
   fare: FareBreakdown;
   advancePaid: boolean;
+  pickupWindowStart: string;
+  pickupWindowEnd: string;
+  deliveryCode: string | null;
+  timeline: { status: BookingStatus; at: string }[];
+  pickupLocation: GeoPoint | null;
+  destinationLocation: GeoPoint | null;
+  pickupCode: string | null;
+  pickupVerified: boolean;
+  broadcast: boolean;
+}
+
+export interface DriverWorkspace {
+  online: boolean;
+  bookings: BookingDetail[];
+  location: GeoPoint | null;
+  locationUpdatedAt: string | null;
 }

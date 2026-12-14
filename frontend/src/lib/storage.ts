@@ -5,6 +5,7 @@ export const KEYS = {
   online: "tc.driver.online",
   kyc: "tc.admin.kyc",
   session: "tc.session",
+  request: "tc.bookingRequest",
 } as const;
 
 export function load<T>(key: string, fallback: T): T {
