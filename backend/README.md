@@ -2,7 +2,58 @@
 
 Java 21 · Spring Boot 3.4 · PostgreSQL 16 · Flyway · Spring Security with JWT
 
-## Run it
+## Run the backend and frontend
+
+Prerequisites: Java 21 or newer, Maven, Node.js and npm. Open two terminals,
+each starting in the repository root (`Truck_Connect/`).
+
+### Terminal 1: backend with local H2 (no Docker required)
+
+```bash
+cd backend
+mvn spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+Leave this terminal running. The API is available at http://localhost:8080/api/v1.
+
+This uses H2 in PostgreSQL compatibility mode and stores data in
+`backend/.data/truckconnect.mv.db`. Data survives application restarts. Always
+start from `backend/` so the relative database path stays consistent. Do not run
+two backend instances against the same local file. Java 21 is the source target;
+Lombok 1.18.42 also supports building on the installed Java 25.
+
+### Terminal 2: frontend
+
+Create `frontend/.env.local` if it does not exist, or update the existing file
+without overwriting other settings:
+
+```dotenv
+NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api/v1
+```
+
+Without this setting the frontend uses mock data instead of the backend database.
+For map features, also configure a restricted `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY`
+using the [frontend map setup guide](../frontend/README.md#google-maps-setup).
+
+From the repository root:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+Run `npm ci` on first setup or after dependencies change; otherwise just use
+`npm run dev`. Open http://localhost:3000. Restart the frontend after changing
+`.env.local`, and keep that file out of version control.
+
+Use **Ctrl+C** in each terminal to stop its server. If a server is already running,
+use that instance or stop it before starting another.
+
+### Alternative: backend with PostgreSQL
+
+PostgreSQL remains the default when the `local` profile is not active. Instead
+of the H2 backend command, run from the repository root:
 
 ```bash
 cd backend
@@ -10,15 +61,7 @@ docker compose up -d        # PostgreSQL on localhost:5432
 mvn spring-boot:run         # API on http://localhost:8080
 ```
 
-Flyway creates the schema, loads demo data, and applies the additive V3 lifecycle and V4 map/dispatch migrations. Existing V1-V3 migrations are unchanged by V4. V3 closes the two historical demo in-transit trips and replaces the fleet-wide `ON_TRIP` reservation flag with dated booking reservations. V4 adds map pins, quoted versus assigned trucks, position timestamps, per-driver declines and pickup verification. Existing imported rows begin with one persisted snapshot event, not an invented complete history. To reset a disposable database: `docker compose down -v`, then start again.
-
-For a persistent, database-server-free local demo:
-
-```bash
-mvn spring-boot:run -Dspring-boot.run.profiles=local
-```
-
-This uses H2 in PostgreSQL compatibility mode and stores data under `backend/.data/`. Do not run two app instances against the same local file. PostgreSQL remains the default. Java 21 is the source target; Lombok 1.18.42 also supports building on the installed Java 25.
+Flyway creates the schema, loads demo data, and applies the additive V3 lifecycle and V4 map/dispatch migrations. Existing V1-V3 migrations are unchanged by V4. V3 closes the two historical demo in-transit trips and replaces the fleet-wide `ON_TRIP` reservation flag with dated booking reservations. V4 adds map pins, quoted versus assigned trucks, position timestamps, per-driver declines and pickup verification. Existing imported rows begin with one persisted snapshot event, not an invented complete history. To reset a disposable PostgreSQL database (deletes its data): `docker compose down -v`, then start again.
 
 ### Inspect the local database
 
@@ -45,14 +88,6 @@ Refresh queries after website actions to see persisted changes. The console allo
 SQL writes too; use it only with disposable local demo data. It is enabled only in
 the `local` profile, rejects remote browser access, and does not require an API JWT.
 Never enable it in shared or production deployments.
-
-Then point the frontend at it. In `frontend/`, create `.env.local`:
-
-```
-NEXT_PUBLIC_API_BASE_URL=http://localhost:8080/api/v1
-```
-
-and restart the frontend development server.
 
 ## Demo accounts (password `Demo@123`)
 
