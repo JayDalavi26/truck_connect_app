@@ -65,6 +65,13 @@ class BookingLifecycleTest {
     private User customer, otherCustomer, driver, otherDriver;
     private Truck truck;
 
+    @Test
+    void consoleIsNotPublicOutsideLocalProfile() throws Exception {
+        mvc.perform(get("/h2-console/login.jsp"))
+            .andExpect(status().isUnauthorized())
+            .andExpect(header().string("X-Frame-Options", "DENY"));
+    }
+
     @BeforeEach
     void fixtures() {
         customer = user(Role.CUSTOMER);

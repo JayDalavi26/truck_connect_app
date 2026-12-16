@@ -20,6 +20,32 @@ mvn spring-boot:run -Dspring-boot.run.profiles=local
 
 This uses H2 in PostgreSQL compatibility mode and stores data under `backend/.data/`. Do not run two app instances against the same local file. PostgreSQL remains the default. Java 21 is the source target; Lombok 1.18.42 also supports building on the installed Java 25.
 
+### Inspect the local database
+
+While the backend is running with the `local` profile, open
+http://localhost:8080/h2-console and connect with:
+
+- Driver class: `org.h2.Driver`
+- JDBC URL: `jdbc:h2:file:./.data/truckconnect;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH`
+- User name: `sa`
+- Password: leave blank
+
+Use the exact URL above to inspect the same database as the application, not H2's
+default sample database. Run the backend from `backend/` so the relative file path
+stays consistent. For example:
+
+```sql
+SELECT id, full_name, email, role FROM users;
+SELECT * FROM bookings;
+SELECT * FROM trucks;
+SELECT * FROM payments;
+```
+
+Refresh queries after website actions to see persisted changes. The console allows
+SQL writes too; use it only with disposable local demo data. It is enabled only in
+the `local` profile, rejects remote browser access, and does not require an API JWT.
+Never enable it in shared or production deployments.
+
 Then point the frontend at it. In `frontend/`, create `.env.local`:
 
 ```
