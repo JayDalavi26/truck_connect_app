@@ -1,4 +1,5 @@
 export const MAPS_API_KEY = process.env.NEXT_PUBLIC_GOOGLE_MAPS_API_KEY ?? "";
+export const GOOGLE_MAPS_ENABLED = process.env.NEXT_PUBLIC_ENABLE_GOOGLE_MAPS === "true";
 let loading: Promise<void> | null = null;
 
 declare global {

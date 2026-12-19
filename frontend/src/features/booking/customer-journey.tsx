@@ -19,7 +19,7 @@ const GUIDANCE = {
   Requested: "Waiting for this driver's response. Open the driver dashboard in a separate private browser window to accept or decline.",
   Accepted: "Your driver accepted. Review the saved fare below and simulate the advance to confirm this booking.",
   Confirmed: "Advance recorded as simulated. The driver can now mark arrival at pickup.",
-  "At Pickup": "The driver has reported arrival. Confirm cargo and handling details before loading.",
+  "At Pickup": "The driver has reported arrival. Confirm the assigned driver and cargo, then share your pickup code. Loading and transit remain blocked until verification.",
   Loading: "Loading is in progress. The driver starts the trip after goods are loaded.",
   "In Transit": "The shipment is in transit. Status is real backend data; customer-facing live driver tracking is not integrated.",
   "At Dropoff": "The driver reported arrival at delivery. Share your code only after inspecting and receiving the goods.",

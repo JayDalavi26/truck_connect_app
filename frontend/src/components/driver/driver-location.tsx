@@ -17,7 +17,7 @@ export function DriverLocation({ online, location, updatedAt, onSaved }: {
     let pending = false;
     const update = () => {
       if (pending) return;
-      if (!navigator.geolocation) { setError("Device location is unavailable. Pin your position below instead."); return; }
+      if (!navigator.geolocation) { setError("Device location is unavailable. Select your position below instead."); return; }
       pending = true;
       navigator.geolocation.getCurrentPosition(async (position) => {
         if (!active) return;
@@ -29,7 +29,7 @@ export function DriverLocation({ online, location, updatedAt, onSaved }: {
         } finally { pending = false; }
       }, () => {
         pending = false;
-        if (active) setError("Location access failed. Allow permission or disable device GPS and pin your position below.");
+        if (active) setError("Location access failed. Allow permission or disable device GPS and select your position below.");
       }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 });
     };
     update();
@@ -45,11 +45,11 @@ export function DriverLocation({ online, location, updatedAt, onSaved }: {
   return (
     <Card>
       <CardHeader title="Your dispatch location" subtitle="Requests use a 10 km radius and a location shared within the last five minutes." />
-      <p className="mb-3 text-xs text-muted">Enable device GPS below to share your self-reported position every 30 seconds while online, or pin your position manually. Going offline or leaving this page stops updates. This is not background or customer-facing live tracking.</p>
+      <p className="mb-3 text-xs text-muted">Enable device GPS below to share your self-reported position every 30 seconds while online, or select your position manually. Going offline or leaving this page stops updates. This is not background or customer-facing live tracking.</p>
       <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" checked={gps} onChange={(event) => setGps(event.target.checked)} />Use device GPS while online</label>
       {error && <p role="alert" className="mb-3 text-sm text-danger">{error}</p>}
       {online ? <LocationMap label="Driver position" value={location} address="Self-reported driver position" onChange={pin} /> : <p className="text-sm text-muted">Go online to share your position and see nearby requests.</p>}
-      {updatedAt && <p className="mt-3 text-xs text-muted">Last saved: {new Date(updatedAt).toLocaleString()}. Manual pins expire after five minutes unless updated.</p>}
+      {updatedAt && <p className="mt-3 text-xs text-muted">Last saved: {new Date(updatedAt).toLocaleString()}. Manual positions expire after five minutes unless updated.</p>}
     </Card>
   );
 }

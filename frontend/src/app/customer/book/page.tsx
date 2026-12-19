@@ -15,6 +15,7 @@ import { GOODS_CATEGORIES, TRUCK_CATEGORY_NAMES } from "@/constants/catalog";
 import { mapBookingSchema, pickupDateBounds, type MapBookingInput } from "@/features/booking/schemas";
 import { routeDistanceKm } from "@/features/booking/locations";
 import { FarePolicy } from "@/features/booking/fare-policy";
+import { GOOGLE_MAPS_ENABLED } from "@/lib/google-maps";
 import { KEYS, load, remove, save } from "@/lib/storage";
 import type { BookingSearch } from "@/types";
 
@@ -63,12 +64,12 @@ export default function BookTruckPage() {
         <Card className="space-y-5 lg:col-span-2">
           <div className="grid gap-5 sm:grid-cols-2">
             <div className="space-y-5 sm:col-span-2">
-              <p className="text-xs text-muted">Allow browser location access to default pickup to your current position. Search an address or click/drag either map pin. Google receives map/address requests. Location access requires HTTPS or localhost.</p>
+              <p className="text-xs text-muted">{GOOGLE_MAPS_ENABLED ? "Search an address or click/drag either map pin. Google receives map/address requests." : "Select pickup and destination using a city, coordinates or device GPS. City centres are approximate; locations must be at least 100 metres apart."} Allow browser location access to default pickup to your current position. Location access requires HTTPS or localhost.</p>
               {restored && <>
                 <LocationMap label="Pickup location" value={pickupLocation ?? null} address={pickup} autoLocate onChange={(point, address) => { setValue("pickupLocation", point, { shouldValidate: true }); setValue("pickup", address, { shouldValidate: true }); }} />
-                {(errors.pickup || errors.pickupLocation) && <p role="alert" className="text-xs text-danger">{errors.pickup?.message ?? "Select a valid pickup map pin."}</p>}
+                {(errors.pickup || errors.pickupLocation) && <p role="alert" className="text-xs text-danger">{errors.pickup?.message ?? "Select valid pickup coordinates."}</p>}
                 <LocationMap label="Destination" value={destinationLocation ?? null} address={destination} onChange={(point, address) => { setValue("destinationLocation", point, { shouldValidate: true }); setValue("destination", address, { shouldValidate: true }); }} />
-                {(errors.destination || errors.destinationLocation) && <p role="alert" className="text-xs text-danger">{errors.destination?.message ?? "Select a valid destination map pin."}</p>}
+                {(errors.destination || errors.destinationLocation) && <p role="alert" className="text-xs text-danger">{errors.destination?.message ?? "Select valid destination coordinates."}</p>}
               </>}
             </div>
             <Field label="Pickup date" htmlFor="date" error={errors.date?.message}>
@@ -106,7 +107,7 @@ export default function BookTruckPage() {
           <h2 className="font-semibold">Trip summary</h2>
           <div className="rounded-xl bg-surface p-4 text-sm">
             <p className="break-words font-medium">{pickup || "Choose pickup"} → {destination || "Choose destination"}</p>
-            <p className="mt-1 text-muted">{km ? `About ${km} km (straight line × 1.3 estimate)` : "Pin both locations"}</p>
+            <p className="mt-1 text-muted">{km ? `About ${km} km (straight line × 1.3 estimate)` : "Select both locations"}</p>
           </div>
           <p className="text-xs text-muted">Distances are approximate in this prototype. A routing service will provide exact kilometres later.</p>
           <div className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm">

@@ -4,7 +4,7 @@ import { calculateFare } from "@/lib/fare";
 import { getToken, type Session } from "@/lib/session";
 import { KEYS, load } from "@/lib/storage";
 import { KYC_QUEUE, TRUCKS } from "@/mock-data";
-import type { Booking, BookingDetail, BookingSearch, BookingStatus, DriverWorkspace, FareBreakdown, GeoPoint, KycDocument, KycStatus, Role, Truck } from "@/types";
+import type { Booking, BookingDetail, BookingSearch, BookingStatus, DriverWorkspace, FareBreakdown, GeoPoint, KycDocument, KycStatus, OwnerDriver, OwnerTruck, Role, Truck } from "@/types";
 
 /**
  * With NEXT_PUBLIC_API_BASE_URL set (see .env.example) every call below goes to the Spring Boot API.
@@ -170,6 +170,23 @@ export const driverService = {
   progress(reference: string, status: BookingStatus, code?: string): Promise<BookingDetail> {
     return post<BookingDetail>(`/driver/bookings/${encodeURIComponent(reference)}/progress`, {
       status, deliveryCode: status === "Delivered" ? code : undefined, pickupCode: status === "Loading" ? code : undefined,
+    });
+  },
+};
+
+export const ownerService = {
+  createTruck(truck: { registration: string; category: string; capacityTons: number; ratePerKm: number }): Promise<OwnerTruck> {
+    return post<OwnerTruck>("/owner/trucks", truck);
+  },
+  drivers(signal?: AbortSignal): Promise<OwnerDriver[]> {
+    return request<OwnerDriver[]>("/owner/drivers", { signal });
+  },
+  trucks(signal?: AbortSignal): Promise<OwnerTruck[]> {
+    return request<OwnerTruck[]>("/owner/trucks", { signal });
+  },
+  assign(truckId: string, driverId: number | null): Promise<OwnerTruck> {
+    return request<OwnerTruck>(`/owner/trucks/${encodeURIComponent(truckId)}/driver`, {
+      method: "PUT", body: JSON.stringify({ driverId }),
     });
   },
 };

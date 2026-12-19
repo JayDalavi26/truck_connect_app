@@ -56,6 +56,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/fares/**").permitAll()
                 .requestMatchers("/api/v1/admin/**").hasRole("ADMIN")
                 .requestMatchers("/api/v1/driver/**").hasRole("DRIVER")
+                .requestMatchers("/api/v1/owner/**").hasRole("OWNER")
                 .anyRequest().authenticated())
             .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();

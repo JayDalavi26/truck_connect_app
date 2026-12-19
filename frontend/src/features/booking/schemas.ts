@@ -6,6 +6,15 @@ export const geoPointSchema = z.object({
   lng: z.number().finite().min(-180).max(180),
 });
 
+export function parseLocationInput(latitude: string, longitude: string, address: string) {
+  if (!latitude.trim() || !longitude.trim()) throw new Error("Enter both latitude and longitude.");
+  const point = geoPointSchema.safeParse({ lat: Number(latitude), lng: Number(longitude) });
+  if (!point.success) throw new Error("Latitude must be between -90 and 90, and longitude between -180 and 180.");
+  const text = address.trim();
+  if (text.length > 300) throw new Error("Keep the address under 300 characters.");
+  return { point: point.data, address: text || `${point.data.lat.toFixed(6)}, ${point.data.lng.toFixed(6)}` };
+}
+
 export function pickupDateBounds(now = new Date()) {
   const dateAfter = (days: number) => new Date(now.getTime() + 330 * 60000 + days * 86400000).toISOString().slice(0, 10);
   return { today: dateAfter(0), tomorrow: dateAfter(1), latest: dateAfter(30) };

@@ -3,13 +3,20 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { inputClass } from "@/components/ui/field";
-import { loadGoogleMaps } from "@/lib/google-maps";
+import { GOOGLE_MAPS_ENABLED, loadGoogleMaps } from "@/lib/google-maps";
+import { LocationPicker } from "@/components/common/location-picker";
 import type { GeoPoint } from "@/types";
 
-export function LocationMap({ label, value, address, onChange, autoLocate = false }: {
+export interface LocationProps {
   label: string; value: GeoPoint | null; address: string;
   onChange?: (point: GeoPoint, address: string) => void; autoLocate?: boolean;
-}) {
+}
+
+export function LocationMap(props: LocationProps) {
+  return GOOGLE_MAPS_ENABLED ? <GoogleLocationMap {...props} /> : <LocationPicker {...props} />;
+}
+
+function GoogleLocationMap({ label, value, address, onChange, autoLocate = false }: LocationProps) {
   const container = useRef<HTMLDivElement>(null);
   const map = useRef<google.maps.Map | null>(null);
   const marker = useRef<google.maps.Marker | null>(null);

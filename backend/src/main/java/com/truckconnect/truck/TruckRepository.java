@@ -15,4 +15,11 @@ public interface TruckRepository extends JpaRepository<Truck, Long> {
     @EntityGraph(attributePaths = "driver")
     List<Truck> findByStatusAndDriverIsNotNull(FleetStatus status);
     Optional<Truck> findByDriverId(Long driverId);
+    boolean existsByRegistration(String registration);
+    @EntityGraph(attributePaths = "driver")
+    List<Truck> findByOwnerIdOrderByIdAsc(Long ownerId);
+    @EntityGraph(attributePaths = "driver")
+    List<Truck> findByDriverIsNotNull();
+    @Query("select t.driver.id from Truck t where t.id = :id")
+    Optional<Long> findDriverIdById(Long id);
 }

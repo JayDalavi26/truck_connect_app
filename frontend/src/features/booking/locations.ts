@@ -17,3 +17,7 @@ export function directionsUrl(point: GeoPoint): string {
   const query = new URLSearchParams({ api: "1", destination: `${point.lat},${point.lng}`, travelmode: "driving", dir_action: "navigate" });
   return `https://www.google.com/maps/dir/?${query}`;
 }
+
+export function customerCallUrl(phone: string | null | undefined): string | null {
+  return phone && /^\+?[0-9]{10,15}$/.test(phone) ? `tel:${phone}` : null;
+}

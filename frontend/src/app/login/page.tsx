@@ -11,7 +11,7 @@ import { Field, inputClass } from "@/components/ui/field";
 import { DEMO_PASSWORD, DEMO_USERS } from "@/constants/catalog";
 import { loginSchema, type LoginInput } from "@/features/authentication/schemas";
 import { setSession } from "@/lib/session";
-import { ApiError, authService } from "@/services/api";
+import { authService } from "@/services/api";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,7 +28,7 @@ export default function LoginPage() {
       toast(`Signed in as ${session.user.name}`);
       router.push(`/${session.user.role}/dashboard`);
     } catch (e) {
-      setError("password", { message: e instanceof ApiError ? e.message : "Something went wrong. Please try again." });
+      setError("password", { message: e instanceof Error ? e.message : "Something went wrong. Please try again." });
     }
   };
 
@@ -47,7 +47,7 @@ export default function LoginPage() {
           <input id="password" type="password" autoComplete="current-password" className={inputClass} aria-invalid={!!errors.password} {...register("password")} />
         </Field>
         <div className="flex items-center justify-between text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-accent" {...register("remember")} /> Remember me</label>
+          <label className="flex items-center gap-2"><input type="checkbox" className="h-4 w-4 accent-accent" {...register("remember")} /> Remember me for 24 hours</label>
           <button type="button" onClick={() => toast("Password reset isn’t available yet.", "info")} className="font-medium text-navy-2 hover:text-accent">Forgot password?</button>
         </div>
         <Button type="submit" className="w-full py-3" disabled={isSubmitting}>{isSubmitting ? "Logging in…" : "Login"}</Button>

@@ -6,6 +6,7 @@ import com.truckconnect.common.ApiException;
 import com.truckconnect.geo.GeoPoint;
 import com.truckconnect.kyc.KycStatus;
 import com.truckconnect.payment.PaymentRepository;
+import com.truckconnect.owner.OwnerService;
 import com.truckconnect.security.AuthUser;
 import com.truckconnect.security.JwtService;
 import com.truckconnect.truck.*;
@@ -13,6 +14,7 @@ import com.truckconnect.user.*;
 import java.math.BigDecimal;
 import java.time.*;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -62,8 +64,162 @@ class BookingLifecycleTest {
     @Autowired MockMvc mvc;
     @Autowired JwtService jwt;
     @Autowired ObjectMapper mapper;
+    @Autowired OwnerService owners;
     private User customer, otherCustomer, driver, otherDriver;
     private Truck truck;
+
+    @Test
+    void ownerCanCreatePersistentUnverifiedTruckAndAssignRegisteredDriver() throws Exception {
+        User owner = user(Role.OWNER);
+        String registration = "MH 31 TC " + String.format("%04d", IDS.incrementAndGet());
+        String body = mapper.writeValueAsString(Map.of("registration", " " + registration.toLowerCase() + " ",
+            "category", "Mini Truck", "capacityTons", new BigDecimal("1.5"), "ratePerKm", 20,
+            "ownerId", truck.getOwner().getId(), "verification", "VERIFIED"));
+        String response = mvc.perform(post("/api/v1/owner/trucks")
+            .header("Authorization", bearer(owner)).contentType("application/json").content(body))
+            .andExpect(status().isCreated()).andExpect(jsonPath("$.registration").value(registration))
+            .andExpect(jsonPath("$.verification").value("Not Submitted")).andExpect(jsonPath("$.driver").isEmpty())
+            .andReturn().getResponse().getContentAsString();
+        Long id = Long.valueOf(mapper.readTree(response).get("id").asText());
+        Truck stored = trucks.findById(id).orElseThrow();
+        assertThat(stored.getOwner().getId()).isEqualTo(owner.getId());
+        assertThat(stored.getRatePerKm()).isEqualTo(20);
+        assertThat(stored.getCapacityTons()).isEqualByComparingTo("1.5");
+        assertThat(stored.getLocationUpdatedAt()).isNull();
+        assertThat(owners.fleet(auth(owner))).singleElement().satisfies(t -> assertThat(t.id()).isEqualTo(id.toString()));
+        assertThat(owners.fleet(auth(truck.getOwner()))).noneMatch(t -> t.id().equals(id.toString()));
+        mvc.perform(post("/api/v1/owner/trucks")
+            .header("Authorization", bearer(owner)).contentType("application/json").content(body))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.message").value("A truck with this registration already exists."));
+        assertThat(owners.assign(auth(owner), id, otherDriver.getId()).driverId()).isEqualTo(otherDriver.getId());
+        assertThat(trucks.findById(id).orElseThrow().getDriver().getId()).isEqualTo(otherDriver.getId());
+    }
+
+    @Test
+    void truckCreationRejectsNonOwnersAndInvalidInput() throws Exception {
+        User owner = truck.getOwner();
+        String registration = "MH 31 TC " + String.format("%04d", IDS.incrementAndGet());
+        Map<String, Object> valid = Map.of("registration", registration, "category", "Mini Truck",
+            "capacityTons", new BigDecimal("1.5"), "ratePerKm", 20);
+        mvc.perform(post("/api/v1/owner/trucks").header("Authorization", bearer(customer))
+            .contentType("application/json").content(mapper.writeValueAsString(valid))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/v1/owner/trucks").contentType("application/json")
+            .content(mapper.writeValueAsString(valid))).andExpect(status().isUnauthorized());
+        for (Map<String, Object> invalid : List.<Map<String, Object>>of(
+            Map.of("registration", "invalid"), Map.of("category", "Unknown Truck"),
+            Map.of("capacityTons", 0), Map.of("capacityTons", new BigDecimal("40.01")),
+            Map.of("capacityTons", new BigDecimal("1.001")), Map.of("ratePerKm", 0))) {
+            Map<String, Object> body = new java.util.LinkedHashMap<>(valid);
+            body.putAll(invalid);
+            mvc.perform(post("/api/v1/owner/trucks").header("Authorization", bearer(owner))
+                .contentType("application/json").content(mapper.writeValueAsString(body)))
+                .andExpect(status().isBadRequest());
+        }
+        assertThat(trucks.existsByRegistration(registration)).isFalse();
+    }
+
+    @Test
+    void ownerDirectoryIncludesRegisteredDriversAndCurrentTruckCategories() throws Exception {
+        otherDriver.setDriverTruckCategory("Mini Truck");
+        otherDriver.setCity("Pune");
+        users.saveAndFlush(otherDriver);
+        User owner = truck.getOwner();
+        var directory = owners.drivers(auth(owner));
+        assertThat(directory).filteredOn(d -> d.id().equals(otherDriver.getId()))
+            .singleElement().satisfies(d -> {
+                assertThat(d.truckCategory()).isEqualTo("Mini Truck");
+                assertThat(d.city()).isEqualTo("Pune");
+                assertThat(d.assigned()).isFalse();
+            });
+        assertThat(directory).filteredOn(d -> d.id().equals(driver.getId()))
+            .singleElement().satisfies(d -> {
+                assertThat(d.assignedTruckCategory()).isEqualTo("Heavy Truck");
+                assertThat(d.assigned()).isTrue();
+            });
+        assertThat(directory).noneMatch(d -> d.id().equals(customer.getId()));
+        mvc.perform(get("/api/v1/owner/drivers").header("Authorization", bearer(owner)))
+            .andExpect(status().isOk());
+        mvc.perform(get("/api/v1/owner/drivers").header("Authorization", bearer(customer)))
+            .andExpect(status().isForbidden());
+        mvc.perform(get("/api/v1/owner/drivers")).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void ownerAssignmentsPersistRespectOwnershipAndResetOldLocation() throws Exception {
+        User owner = truck.getOwner();
+        User otherOwner = user(Role.OWNER);
+        assertThat(owners.fleet(auth(owner))).anyMatch(t -> t.id().equals(truck.getId().toString()));
+        assertThat(owners.fleet(auth(otherOwner))).isEmpty();
+        mvc.perform(put("/api/v1/owner/trucks/" + truck.getId() + "/driver")
+            .header("Authorization", bearer(otherOwner)).contentType("application/json")
+            .content("{\"driverId\":null}")).andExpect(status().isForbidden());
+        owners.assign(auth(owner), truck.getId(), null);
+        truck = trucks.findById(truck.getId()).orElseThrow();
+        truck.setLocationUpdatedAt(Instant.now());
+        trucks.saveAndFlush(truck);
+        mvc.perform(put("/api/v1/owner/trucks/" + truck.getId() + "/driver")
+            .header("Authorization", bearer(owner)).contentType("application/json")
+            .content("{\"driverId\":" + otherDriver.getId() + "}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.driverId").value(otherDriver.getId()));
+        assertThat(trucks.findById(truck.getId()).orElseThrow().getDriver().getId()).isEqualTo(otherDriver.getId());
+        assertThat(trucks.findById(truck.getId()).orElseThrow().getLocationUpdatedAt()).isNull();
+        owners.assign(auth(owner), truck.getId(), null);
+        assertThat(trucks.findById(truck.getId()).orElseThrow().getDriver()).isNull();
+        assertThatThrownBy(() -> owners.assign(auth(owner), truck.getId(), customer.getId()))
+            .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.getStatus().value()).isEqualTo(400));
+    }
+
+    @Test
+    void assignmentsCannotStealDriversOrChangeReservedTrucks() {
+        User owner = truck.getOwner();
+        Truck other = secondTruck(otherDriver, owner);
+        conflict(() -> owners.assign(auth(owner), other.getId(), driver.getId()));
+        owners.assign(auth(owner), other.getId(), null);
+        conflict(() -> owners.assign(auth(owner), other.getId(), driver.getId()));
+        String reference = create(customer, null, TODAY).reference();
+        service.accept(auth(driver), reference);
+        conflict(() -> owners.assign(auth(owner), truck.getId(), null));
+        assertThat(trucks.findById(truck.getId()).orElseThrow().getDriver().getId()).isEqualTo(driver.getId());
+    }
+
+    @Test
+    void simultaneousOwnerAssignmentsCannotAllocateOneDriverToTwoTrucks() throws Exception {
+        User owner = truck.getOwner();
+        owners.assign(auth(owner), truck.getId(), null);
+        Truck other = secondTruck(null, owner);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            Future<String> first = pool.submit(() -> concurrentResult(start, () -> {
+                owners.assign(auth(owner), truck.getId(), otherDriver.getId());
+                return "ASSIGNED";
+            }));
+            Future<String> second = pool.submit(() -> concurrentResult(start, () -> {
+                owners.assign(auth(owner), other.getId(), otherDriver.getId());
+                return "ASSIGNED";
+            }));
+            start.countDown();
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                .containsExactlyInAnyOrder("ASSIGNED", "CONFLICT");
+            assertThat(jdbc.queryForObject("select count(*) from trucks where driver_id=?", Integer.class,
+                otherDriver.getId())).isEqualTo(1);
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private Truck secondTruck(User assignedDriver, User owner) {
+        Truck other = new Truck();
+        other.setRegistration("TEST-" + IDS.incrementAndGet());
+        other.setCategory("Mini Truck");
+        other.setCapacityTons(new BigDecimal("1.5"));
+        other.setRatePerKm(20);
+        other.setOwner(owner);
+        other.setDriver(assignedDriver);
+        other.setVerification(KycStatus.VERIFIED);
+        other.setStatus(FleetStatus.AVAILABLE);
+        return trucks.saveAndFlush(other);
+    }
 
     @Test
     void consoleIsNotPublicOutsideLocalProfile() throws Exception {
@@ -362,6 +518,22 @@ class BookingLifecycleTest {
     }
 
     @Test
+    void customerPhoneIsAvailableOnlyToAssignedDriverDuringAnActiveTrip() throws Exception {
+        service.location(auth(driver), new GeoPoint(21.15, 79.09));
+        String ref = broadcast();
+        assertThat(service.workspace(auth(driver)).bookings()).filteredOn(b -> b.reference().equals(ref))
+            .singleElement().satisfies(b -> assertThat(b.customerPhone()).isNull());
+        assertThat(service.load(ref, auth(customer)).customerPhone()).isNull();
+        assertThat(service.accept(auth(driver), ref).customerPhone()).isEqualTo("+91" + customer.getMobile());
+        assertThat(service.workspace(auth(driver)).bookings()).filteredOn(b -> b.reference().equals(ref))
+            .singleElement().satisfies(b -> assertThat(b.customerPhone()).isEqualTo("+91" + customer.getMobile()));
+        mvc.perform(get("/api/v1/bookings/" + ref).header("Authorization", bearer(otherDriver)))
+            .andExpect(status().isForbidden());
+        service.cancel(auth(customer), ref);
+        assertThat(service.load(ref, auth(driver)).customerPhone()).isNull();
+    }
+
+    @Test
     void pickupCodeGatesDestinationAndHasAnIndependentPersistedLockout() {
         service.location(auth(driver), new GeoPoint(21.15, 79.09));
         String ref = broadcast();
@@ -394,6 +566,7 @@ class BookingLifecycleTest {
         assertThatThrownBy(() -> service.progress(auth(driver), ref, new ProgressRequest("Delivered", confirmed.pickupCode())))
             .isInstanceOf(BookingService.DeliveryCodeException.class);
         assertThat(service.progress(auth(driver), ref, new ProgressRequest("Delivered", confirmed.deliveryCode())).status()).isEqualTo("Delivered");
+        assertThat(service.load(ref, auth(driver)).customerPhone()).isNull();
     }
 
     private Truck secondTruck() {

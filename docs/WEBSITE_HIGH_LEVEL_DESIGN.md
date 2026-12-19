@@ -10,6 +10,9 @@ persisted trip stages and delivery-code verification have since been added.
 The next increment adds Google Maps pins, consented current-location pickup,
 nearby-driver broadcasts with atomic acceptance, and separate pickup/delivery codes.
 Google navigation opens externally; customer-facing live driver tracking remains absent.
+Location selection now defaults to a map-free city/coordinate/GPS picker.
+City centres are explicitly approximate. Embedded Google Maps remains optional,
+enabled with `NEXT_PUBLIC_ENABLE_GOOGLE_MAPS=true` and a configured browser key.
 See the [current prototype and verification guide](../frontend/README.md) for
 what can now be exercised and what remains simulated. The production architecture
 and later roadmap below remain proposals, not completed features.

@@ -113,11 +113,44 @@ Never enable it in shared or production deployments.
 | POST | /driver/bookings/{ref}/accept | eligible driver | Atomically claim a broadcast and reserve the occupied window |
 | POST | /driver/bookings/{ref}/reject | eligible driver | Hide a broadcast only for this driver; legacy selected requests are cancelled |
 | POST | /driver/bookings/{ref}/progress | assigned driver | Body `{ "status": "At Pickup" }`, sequential lifecycle progression |
+| GET | /owner/drivers | owner | All registered drivers: ID, name, city, declared truck category, assigned category/status |
+| GET | /owner/trucks | owner | Only the signed-in owner's database fleet and assignments |
+| POST | /owner/trucks | owner | Add a truck to the caller's fleet with registration, category, capacityTons and ratePerKm |
+| PUT | /owner/trucks/{id}/driver | owning owner | Assign with `{ "driverId": 123 }`; remove with `{ "driverId": null }` |
 | GET | /admin/bookings?status=&q= | admin | All bookings, searchable |
 | GET | /admin/kyc | admin | KYC review queue |
 | PATCH | /admin/kyc/{id} | admin | Approve, reject or request resubmission |
 
 Errors return `{ "message": "...", "fieldErrors": { "field": "..." } }`.
+
+### Owner driver allocation
+
+The owner dashboard lists all database users with the DRIVER role, including
+new registrations. Declared truck categories are self-reported, not verified
+driving qualifications; the directory also identifies the current assigned
+truck category. Only basic allocation fields are exposed, not credentials.
+Already-assigned drivers remain visible but cannot be allocated to another truck.
+Owners can change only their own trucks; active or scheduled accepted bookings
+block assignment changes. Remove an existing assignment before replacing it.
+Assignment changes lock driver then truck, persist in the database, and clear the
+old position timestamp. The newly assigned driver must share a fresh position
+before geographic dispatch. Owners can now add trucks; editing existing trucks
+is still not connected.
+
+Truck creation takes, for example:
+
+```json
+{"registration":"MH 31 AB 1234","category":"Mini Truck","capacityTons":1.5,"ratePerKm":20}
+```
+
+The backend derives ownership from the signed-in user and returns HTTP 201.
+Registration is normalized to uppercase and must be unique; duplicate
+registrations return 409. Capacity must be greater than zero and at most
+40 tonnes with at most two decimal places; the rate is a positive integer
+in rupees/km. New trucks are Available, unassigned and Not Submitted for
+verification, with no fresh dispatch position. Creation does not approve a
+truck for customer discovery; VERIFIED status is still required. A truck
+verification/upload workflow is not implemented by this endpoint.
 
 ## Booking contract and lifecycle
 
@@ -169,7 +202,11 @@ The real six-digit code is generated securely when the simulated advance is reco
 
 `BookingDetail` includes `pickupWindowStart`, `pickupWindowEnd`, `deliveryCode`,
 `timeline: [{status, at}]`, `pickupLocation`, `destinationLocation`, `pickupCode`,
-`pickupVerified`, and `broadcast`. Timestamps are persisted ISO instants. Repeating
+`pickupVerified`, `broadcast`, and nullable `customerPhone`. The contact number is
+E.164-formatted and supplied only to the assigned driver during an active accepted
+trip; unassigned offers, other roles, cancelled and delivered trips receive null.
+The driver UI uses it for a `tel:` link. Demo numbers are synthetic and must not
+be dialled. Timestamps are persisted ISO instants. Repeating
 an already-current progression returns current state without another transition;
 duplicate advances never create another payment. Invalid skips return 409.
 Workspace includes eligible open broadcasts plus own current/upcoming and recent

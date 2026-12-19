@@ -53,5 +53,5 @@ public final class BookingDtos {
                                 boolean advancePaid, String pickupWindowStart, String pickupWindowEnd,
                                 String deliveryCode, List<TimelineEntry> timeline,
                                 GeoPoint pickupLocation, GeoPoint destinationLocation, String pickupCode,
-                                boolean pickupVerified, boolean broadcast) {}
+                                boolean pickupVerified, boolean broadcast, String customerPhone) {}
 }

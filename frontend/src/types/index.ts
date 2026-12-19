@@ -97,8 +97,18 @@ export interface OwnerTruck {
   category: TruckCategory;
   capacityTons: number;
   driver: string | null;
+  driverId?: number | null;
   status: FleetStatus;
   verification: KycStatus;
+}
+
+export interface OwnerDriver {
+  id: number;
+  name: string;
+  city: string | null;
+  truckCategory: string | null;
+  assignedTruckCategory: string | null;
+  assigned: boolean;
 }
 
 export interface PartyDto {
@@ -131,6 +141,7 @@ export interface BookingDetail {
   pickupCode: string | null;
   pickupVerified: boolean;
   broadcast: boolean;
+  customerPhone?: string | null;
 }
 
 export interface DriverWorkspace {

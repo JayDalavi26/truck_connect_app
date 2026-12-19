@@ -1,15 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { Phone, ShieldCheck } from "lucide-react";
 import { StatusBadge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonClass } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Field, inputClass } from "@/components/ui/field";
 import { TripNavigation } from "@/components/driver/trip-navigation";
 import { JourneyTimeline } from "@/features/booking/journey-timeline";
 import { DRIVER_ACTIONS } from "@/features/booking/workflow";
 import { formatDate } from "@/lib/format";
+import { customerCallUrl } from "@/features/booking/locations";
 import type { BookingDetail, BookingStatus } from "@/types";
 
 export function ActiveTrip({ trip, busy, onProgress }: {
@@ -18,6 +19,7 @@ export function ActiveTrip({ trip, busy, onProgress }: {
 }) {
   const [code, setCode] = useState("");
   const action = trip ? DRIVER_ACTIONS[trip.status] : undefined;
+  const callUrl = customerCallUrl(trip?.customerPhone);
   const pickupCodeRequired = trip?.broadcast && trip.status === "At Pickup" && !trip.pickupVerified;
   const codeRequired = pickupCodeRequired || trip?.status === "At Dropoff";
   const submit = async () => {
@@ -31,6 +33,8 @@ export function ActiveTrip({ trip, busy, onProgress }: {
           <h3 className="font-semibold">{trip.pickup} → {trip.destination}</h3>
           <p className="mt-1 text-xs text-muted">{formatDate(trip.pickupDate)} · {trip.pickupWindowStart}–{trip.pickupWindowEnd} IST</p>
           <p className="mt-3 text-sm text-muted">{trip.truck.name} · {trip.truck.detail} · {trip.weightTons} t {trip.goodsCategory}</p>
+          {callUrl && <a className={buttonClass("outline", "mt-4")} href={callUrl}><Phone className="h-4 w-4" />Call customer</a>}
+          {!callUrl && !["Delivered", "Cancelled"].includes(trip.status) && <p className="mt-3 text-xs text-muted">Customer calling is unavailable for this trip. Refresh after the backend is updated.</p>}
           <TripNavigation trip={trip} />
           <div className="my-6"><JourneyTimeline booking={trip} /></div>
           {trip.status === "Accepted" && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">Waiting for the customer to confirm the simulated advance. You cannot start pickup yet.</p>}
@@ -41,6 +45,7 @@ export function ActiveTrip({ trip, busy, onProgress }: {
                 <input id="verificationCode" inputMode="numeric" autoComplete="off" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} className={inputClass} placeholder="Enter customer code" />
               </Field>
               <p className="mt-2 text-xs text-muted">Five failed attempts lock this verification for 15 minutes. Pickup and delivery use different codes.</p>
+              {pickupCodeRequired && <p className="mt-2 text-sm font-semibold text-green-800">Loading and transit are blocked until the customer's pickup code is verified.</p>}
             </div>
           )}
           {action && <Button className="w-full" onClick={submit} disabled={busy || (codeRequired && !/^\d{6}$/.test(code))}>{busy ? "Saving..." : pickupCodeRequired ? "Verify pickup and unlock destination" : action.label}</Button>}

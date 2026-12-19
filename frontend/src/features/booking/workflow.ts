@@ -16,6 +16,11 @@ export function isActiveBooking(status: BookingStatus): boolean {
   return status !== "Delivered" && status !== "Cancelled";
 }
 
+export function nextIncomingRequest<T extends { reference: string; status: BookingStatus }>(requests: readonly T[], previousReference: string | null): T | null {
+  return requests.find((request) => request.status === "Requested" && request.reference === previousReference)
+    ?? requests.find((request) => request.status === "Requested") ?? null;
+}
+
 export function recommendTruck(trucks: Truck[], weightTons: number): Truck | null {
   if (!Number.isFinite(weightTons) || weightTons <= 0) return null;
   return [...trucks]

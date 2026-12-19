@@ -504,6 +504,9 @@ public class BookingService {
             b.getPickupLat() == null ? null : new GeoPoint(b.getPickupLat(), b.getPickupLng()),
             b.getDestinationLat() == null || (caller.role() == Role.DRIVER && b.getPickupVerifiedAt() == null)
                 ? null : new GeoPoint(b.getDestinationLat(), b.getDestinationLng()),
-            caller.role() == Role.DRIVER ? null : b.getPickupCode(), b.getPickupVerifiedAt() != null, b.isBroadcast());
+            caller.role() == Role.DRIVER ? null : b.getPickupCode(), b.getPickupVerifiedAt() != null, b.isBroadcast(),
+            caller.role() == Role.DRIVER && d != null && d.getId().equals(caller.id())
+                && b.getStatus() != BookingStatus.REQUESTED && b.getStatus() != BookingStatus.CANCELLED
+                && b.getStatus() != BookingStatus.DELIVERED ? "+91" + c.getMobile() : null);
     }
 }

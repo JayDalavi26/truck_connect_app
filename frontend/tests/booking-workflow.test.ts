@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { recommendTruck, payloadFit, DRIVER_ACTIONS, isActiveBooking } from "../src/features/booking/workflow.ts";
-import { bookingSchema, mapBookingSchema, pickupDateBounds } from "../src/features/booking/schemas.ts";
-import { directionsUrl, navigationTarget } from "../src/features/booking/locations.ts";
+import { recommendTruck, payloadFit, DRIVER_ACTIONS, isActiveBooking, nextIncomingRequest } from "../src/features/booking/workflow.ts";
+import { bookingSchema, mapBookingSchema, parseLocationInput, pickupDateBounds } from "../src/features/booking/schemas.ts";
+import { customerCallUrl, directionsUrl, navigationTarget } from "../src/features/booking/locations.ts";
 import type { Truck } from "../src/types/index.ts";
 
 function truck(id: string, capacityTons: number, distanceKm: number, verified = true): Truck {
@@ -77,6 +77,26 @@ test("map booking requires valid separated pins and supports two addresses in th
   assert.equal(mapBookingSchema.safeParse({ ...mapped, pickupLocation: { lat: 91, lng: 0 } }).success, false);
 });
 
+test("manual location input rejects empty, non-finite and out-of-range coordinates", () => {
+  for (const [lat, lng] of [["", "79"], ["21", " "], ["abc", "79"], ["Infinity", "79"], ["91", "79"], ["21", "-181"]]) {
+    assert.throws(() => parseLocationInput(lat, lng, "Pickup"));
+  }
+  assert.throws(() => parseLocationInput("21", "79", "x".repeat(301)), /300 characters/);
+});
+
+test("manual locations preserve coordinates and use them in booking validation", () => {
+  const pickup = parseLocationInput(" 21.15 ", "79.09", " Nagpur city centre (approximate) ");
+  const destination = parseLocationInput("21.18", "79.12", "");
+  assert.deepEqual(pickup, { point: { lat: 21.15, lng: 79.09 }, address: "Nagpur city centre (approximate)" });
+  assert.equal(destination.address, "21.180000, 79.120000");
+  assert.deepEqual(parseLocationInput("0", "0", "").point, { lat: 0, lng: 0 });
+  assert.deepEqual(parseLocationInput("-90", "180", "").point, { lat: -90, lng: 180 });
+  const booking = { ...validBooking, pickup: pickup.address, destination: destination.address,
+    pickupLocation: pickup.point, destinationLocation: destination.point };
+  assert.equal(mapBookingSchema.safeParse(booking).success, true);
+  assert.equal(mapBookingSchema.safeParse({ ...booking, destinationLocation: pickup.point }).success, false);
+});
+
 test("driver navigation switches from pickup to destination only after pickup verification", () => {
   const trip = { status: "Accepted" as const, pickup: "Pickup address", destination: "Drop address",
     pickupLocation: { lat: 21.15, lng: 79.09 }, destinationLocation: { lat: 21.18, lng: 79.12 }, pickupVerified: false };
@@ -90,4 +110,25 @@ test("driver navigation switches from pickup to destination only after pickup ve
   assert.equal(url.origin, "https://www.google.com");
   assert.equal(url.searchParams.get("destination"), "21.18,79.12");
   assert.equal(url.searchParams.get("dir_action"), "navigate");
+});
+
+test("incoming alert stays on its current request when polling adds another offer", () => {
+  const current = { reference: "TC-1", status: "Requested" as const };
+  const next = { reference: "TC-2", status: "Requested" as const };
+  assert.equal(nextIncomingRequest([next, current], current.reference), current);
+  assert.equal(nextIncomingRequest([current, next], null), current);
+});
+
+test("incoming alert advances only when its offer is resolved or withdrawn", () => {
+  const next = { reference: "TC-2", status: "Requested" as const };
+  for (const status of ["Accepted", "Cancelled", "Delivered"] as const)
+    assert.equal(nextIncomingRequest([{ reference: "TC-1", status }, next], "TC-1"), next);
+  assert.equal(nextIncomingRequest([next], "TC-1"), next);
+  assert.equal(nextIncomingRequest([], "TC-1"), null);
+});
+
+test("customer calls use dialable numbers and never masked or unsafe contact text", () => {
+  assert.equal(customerCallUrl("+919000000002"), "tel:+919000000002");
+  for (const phone of [null, undefined, "", "+91 90XXX XXX02", "javascript:alert(1)", "123"])
+    assert.equal(customerCallUrl(phone), null);
 });

@@ -8,6 +8,7 @@ import { useToast } from "@/components/common/toast";
 import { ActiveTrip } from "@/components/driver/active-trip";
 import { DriverLocation } from "@/components/driver/driver-location";
 import { RequestCard } from "@/components/driver/request-card";
+import { DriverRequestAlerts } from "@/components/driver/request-alerts";
 import { ReturnLoadDemo } from "@/components/driver/return-load-demo";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -66,6 +67,7 @@ export default function DriverDashboard() {
   return (
     <>
       <PageHeader title="Driver dispatch workspace" subtitle="Requests, availability and trip events are saved in the backend. Refreshes every 4 seconds." action={<Button variant="outline" onClick={refresh}><RefreshCw className="h-4 w-4" />Refresh</Button>} />
+      <DriverRequestAlerts requests={requests} online={data?.online ?? false} disabled={busy || !!error} error={actionError ?? error} onRespond={respond} />
       {(error || actionError) && <div role="alert" className="mb-6 rounded-xl bg-red-50 p-4 text-sm text-red-800">{actionError ?? error} {error && "Displayed data may be out of date."}</div>}
       {!data ? <p role="status">{error ? "Unable to load your driver workspace." : "Loading driver workspace..."}</p> : (
         <>
